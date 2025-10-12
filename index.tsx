@@ -84,7 +84,7 @@ const App = () => {
     const [callStartTime, setCallStartTime] = useState<number | null>(null);
     const [timer, setTimer] = useState('00:00');
     const [isLookoutActive, setIsLookoutActive] = useState(false);
-    const [lookoutTarget, setLookoutTarget] = useState<string | null>(null);
+    const lookoutTargetRef = useRef<string | null>(null);
 
     // --- Refs for various objects ---
     const videoRef = useRef<HTMLVideoElement>(null);
@@ -150,116 +150,71 @@ const App = () => {
         oscillator.stop(ctx.currentTime + 0.1);
     }, []);
 
-    const stopAllMedia = useCallback(() => {
-        if (mediaStreamRef.current) {
-            mediaStreamRef.current.getTracks().forEach(track => track.stop());
-            mediaStreamRef.current = null;
-        }
-        if (frameIntervalRef.current) {
-            clearInterval(frameIntervalRef.current);
-            frameIntervalRef.current = null;
-        }
-         if (lookoutIntervalRef.current) {
-            clearInterval(lookoutIntervalRef.current);
-            lookoutIntervalRef.current = null;
-        }
-        if (scriptProcessorRef.current) {
-            scriptProcessorRef.current.disconnect();
-            scriptProcessorRef.current = null;
-        }
-        if (mediaStreamSourceRef.current) {
-            mediaStreamSourceRef.current.disconnect();
-            mediaStreamSourceRef.current = null;
-        }
-        if (inputAudioContextRef.current && inputAudioContextRef.current.state !== 'closed') {
-            inputAudioContextRef.current.close();
-        }
-        if (outputAudioContextRef.current && outputAudioContextRef.current.state !== 'closed') {
-            outputAudioContextRef.current.close();
-        }
-    }, []);
-
-    const handleEndCall = useCallback(async () => {
-        setStatus('Ending Call...');
-        if (sessionPromiseRef.current) {
-            const session = await sessionPromiseRef.current;
-            session.close();
-            sessionPromiseRef.current = null;
-        }
-        stopAllMedia();
-        setIsCallActive(false);
-        setIsScreenSharing(false);
+    const stopLookoutInterval = useCallback(() => {
         setIsLookoutActive(false);
-        setLookoutTarget(null);
-        setCallStartTime(null);
-        setStatus('Call Ended');
-    }, [stopAllMedia]);
-
-    const handleStopLookout = useCallback(async () => {
-        if (!isLookoutActive) return;
-        console.log("Stopping lookout mode.");
-        setIsLookoutActive(false);
-        setLookoutTarget(null);
+        lookoutTargetRef.current = null;
         if (lookoutIntervalRef.current) {
             clearInterval(lookoutIntervalRef.current);
             lookoutIntervalRef.current = null;
         }
+    }, []);
+
+    const handleStopLookout = useCallback(async () => {
+        if (!isLookoutActive) return { result: "Lookout mode is not active." };
+        console.log("Stopping lookout mode by user.");
+        stopLookoutInterval();
         setStatus("Lookout cancelled. Speak now.");
         return { result: "OK, lookout mode stopped." };
-    }, [isLookoutActive]);
+    }, [isLookoutActive, stopLookoutInterval]);
 
     const performLookoutCheck = useCallback(async () => {
-        if (!ai.current || !canvasRef.current || !lookoutTarget) return;
+        if (!ai.current || !canvasRef.current || !lookoutTargetRef.current) return;
 
         const canvas = canvasRef.current;
         canvas.toBlob(async (blob) => {
             if (!blob) return;
 
-            const reader = new FileReader();
-            reader.onload = async (event) => {
-                const base64Data = (event.target?.result as string)?.split(',')[1];
-                if (!base64Data) return;
+            const base64Data = await new Promise<string>((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onloadend = () => resolve(((reader.result as string) || '').split(',')[1]);
+                reader.onerror = reject;
+                reader.readAsDataURL(blob);
+            }).catch(e => { console.error(e); return null; });
 
-                const imagePart = { inlineData: { mimeType: 'image/jpeg', data: base64Data } };
-                const textPart = { text: `Is a ${lookoutTarget} visible in this image? Respond with ONLY "success" or "fail".` };
+            if (!base64Data) return;
 
-                try {
-                    const response = await ai.current!.models.generateContent({
-                        model: 'gemini-2.5-flash',
-                        contents: { parts: [textPart, imagePart] },
-                    });
+            const imagePart = { inlineData: { mimeType: 'image/jpeg', data: base64Data } };
+            const textPart = { text: `A user is looking for a '${lookoutTargetRef.current}'. Is this object present in the image? If it is NOT present, respond with the single word "FAIL". If it IS present, briefly describe its location using a clock-face direction and approximate distance.` };
 
-                    const resultText = response.text.trim().toLowerCase();
-                    console.log("Lookout check:", resultText);
+            try {
+                const response = await ai.current!.models.generateContent({
+                    model: 'gemini-2.5-flash',
+                    contents: { parts: [textPart, imagePart] },
+                });
 
-                    if (resultText.includes('success')) {
-                         // Ask for location in a separate call
-                         const locationResponse = await ai.current!.models.generateContent({
-                            model: 'gemini-2.5-flash',
-                            contents: { parts: [{text: `Describe the location of the ${lookoutTarget} in this image using a clock-face direction and approximate distance.`}, imagePart] },
-                        });
-                        const locationText = locationResponse.text.trim();
-                        
-                        const utterance = new SpeechSynthesisUtterance(`I see the ${lookoutTarget}. ${locationText}`);
-                        speechSynthesis.speak(utterance);
-                        handleStopLookout();
-                    } else {
-                        playBoop();
-                    }
-                } catch (error) {
-                    console.error("Error during lookout check:", error);
+                const resultText = response.text.trim();
+                console.log("Lookout check response:", resultText);
+
+                if (resultText.toUpperCase() !== 'FAIL') {
+                    const utteranceText = `I see the ${lookoutTargetRef.current}. ${resultText}`;
+                    const utterance = new SpeechSynthesisUtterance(utteranceText);
+                    speechSynthesis.speak(utterance);
+                    setStatus('Lookout complete. Speak now.');
+                    stopLookoutInterval();
+                } else {
                     playBoop();
                 }
-            };
-            reader.readAsDataURL(blob);
+            } catch (error) {
+                console.error("Error during lookout check:", error);
+                playBoop();
+            }
         }, 'image/jpeg', 0.5);
-
-    }, [lookoutTarget, handleStopLookout, playBoop]);
+    }, [stopLookoutInterval, playBoop]);
 
     const handleStartLookout = useCallback(async (targetObject: string) => {
         console.log("Starting lookout for:", targetObject);
         setIsLookoutActive(true);
-        setLookoutTarget(targetObject);
+        lookoutTargetRef.current = targetObject;
         setStatus(`Looking for a ${targetObject}...`);
 
         if (lookoutIntervalRef.current) clearInterval(lookoutIntervalRef.current);
@@ -272,12 +227,11 @@ const App = () => {
             for (const fc of message.toolCall.functionCalls) {
                 let toolResponse;
                 if (fc.name === 'startLookout') {
-                    // Fix: Cast fc.args.targetObject to string, as expected by handleStartLookout.
                     toolResponse = await handleStartLookout(fc.args.targetObject as string);
                 } else if (fc.name === 'stopLookout') {
                     toolResponse = await handleStopLookout();
                 }
-                if (sessionPromiseRef.current) {
+                if (sessionPromiseRef.current && toolResponse) {
                     const session = await sessionPromiseRef.current;
                     session.sendToolResponse({
                         functionResponses: {
@@ -316,6 +270,46 @@ const App = () => {
         }
     }, [handleStartLookout, handleStopLookout]);
     
+    const stopAllMedia = useCallback(() => {
+        if (mediaStreamRef.current) {
+            mediaStreamRef.current.getTracks().forEach(track => track.stop());
+            mediaStreamRef.current = null;
+        }
+        if (frameIntervalRef.current) {
+            clearInterval(frameIntervalRef.current);
+            frameIntervalRef.current = null;
+        }
+        stopLookoutInterval();
+        if (scriptProcessorRef.current) {
+            scriptProcessorRef.current.disconnect();
+            scriptProcessorRef.current = null;
+        }
+        if (mediaStreamSourceRef.current) {
+            mediaStreamSourceRef.current.disconnect();
+            mediaStreamSourceRef.current = null;
+        }
+        if (inputAudioContextRef.current && inputAudioContextRef.current.state !== 'closed') {
+            inputAudioContextRef.current.close();
+        }
+        if (outputAudioContextRef.current && outputAudioContextRef.current.state !== 'closed') {
+            outputAudioContextRef.current.close();
+        }
+    }, [stopLookoutInterval]);
+
+    const handleEndCall = useCallback(async () => {
+        setStatus('Ending Call...');
+        if (sessionPromiseRef.current) {
+            const session = await sessionPromiseRef.current;
+            session.close();
+            sessionPromiseRef.current = null;
+        }
+        stopAllMedia();
+        setIsCallActive(false);
+        setIsScreenSharing(false);
+        setCallStartTime(null);
+        setStatus('Call Ended');
+    }, [stopAllMedia]);
+
     const startFrameSending = useCallback((stream: MediaStream) => {
         if (frameIntervalRef.current) clearInterval(frameIntervalRef.current);
 
@@ -343,7 +337,6 @@ const App = () => {
                 }
                 context.restore();
                 
-                // FIX: Always send frames to keep the connection alive, even in lookout mode.
                 canvas.toBlob(
                     (blob) => {
                         if (blob && sessionPromiseRef.current) {
@@ -418,7 +411,10 @@ const App = () => {
                 config: {
                     responseModalities: [Modality.AUDIO],
                     tools: [{functionDeclarations: [startLookoutFunctionDeclaration, stopLookoutFunctionDeclaration]}],
-                    systemInstruction: `You are Ally, a friendly and helpful AI assistant for blind and low-vision users. You analyze a live stream of images, which could be from a camera or a screen share. When the user asks you to "look out for" or "find" an object, you MUST call the 'startLookout' function with the specified object. For example, if they say "look for my keys", call 'startLookout' with 'targetObject: "keys"'. When the user says "stop looking", "cancel", or a similar phrase, you MUST call the 'stopLookout' function. For general questions like "what do you see?", describe the scene concisely, focusing on key objects. If a user asks a question not related to the visual feed, answer it helpfully. Always be polite and direct.`,
+                    systemInstruction: `You are Ally, a friendly AI assistant for blind and low-vision users. You have two modes:
+1. Description Mode (Default): When the user asks a general question like "what do you see?", describe the scene from the visual feed concisely.
+2. Lookout Mode: If the user's request includes "look out for", "find my", or "can you see a", you MUST ONLY respond with a call to the 'startLookout' function. Provide the object name as the 'targetObject'. Example: User says "find my keys", you call 'startLookout' with 'targetObject: "keys"'. Do not add any conversational text.
+To stop, if the user says "stop looking" or "cancel", you MUST call the 'stopLookout' function.`,
                 },
             });
 
