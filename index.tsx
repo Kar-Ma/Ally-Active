@@ -77,6 +77,21 @@ const stopLookoutFunctionDeclaration: FunctionDeclaration = {
   parameters: { type: Type.OBJECT, properties: {} }
 };
 
+const lookoutResponseSchema = {
+    type: Type.OBJECT,
+    properties: {
+        found: {
+            type: Type.BOOLEAN,
+            description: 'Whether the target object was found in the image.'
+        },
+        location: {
+            type: Type.STRING,
+            description: 'A brief description of the object\'s location using a clock-face direction. This should only be present if found is true.'
+        }
+    },
+    required: ['found']
+};
+
 const App = () => {
     const [status, setStatus] = useState('Ready to Start');
     const [isCallActive, setIsCallActive] = useState(false);
@@ -182,7 +197,6 @@ const App = () => {
         const canvas = canvasRef.current;
         canvas.toBlob(async (blob) => {
             if (!blob) {
-                // If blob creation fails, reschedule the next check
                 if (lookoutTargetRef.current) {
                     lookoutTimeoutRef.current = window.setTimeout(performLookoutCheck, 2000);
                 }
@@ -204,26 +218,39 @@ const App = () => {
             }
 
             const imagePart = { inlineData: { mimeType: 'image/jpeg', data: base64Data } };
-            const textPart = { text: `A user is looking for a '${lookoutTargetRef.current}'. Is this object present in the image? If it is NOT present, respond with the single word "FAIL". If it IS present, briefly describe its location using a clock-face direction and approximate distance.` };
+            const textPart = { text: `Is a "${lookoutTargetRef.current}" present in the image?` };
 
             try {
                 const response = await ai.current!.models.generateContent({
                     model: 'gemini-2.5-flash',
                     contents: { parts: [textPart, imagePart] },
+                    config: {
+                        responseMimeType: "application/json",
+                        responseSchema: lookoutResponseSchema,
+                    }
                 });
+                
+                let parsedResponse;
+                try {
+                    parsedResponse = JSON.parse(response.text);
+                } catch (e) {
+                    console.error("Failed to parse JSON from lookout response:", response.text, e);
+                    playBoop();
+                    if (lookoutTargetRef.current) {
+                        lookoutTimeoutRef.current = window.setTimeout(performLookoutCheck, 2000);
+                    }
+                    return;
+                }
 
-                const resultText = response.text.trim();
-                console.log("Lookout check response:", resultText);
-
-                if (resultText.toUpperCase() !== 'FAIL') {
-                    const utteranceText = `I see the ${lookoutTargetRef.current}. ${resultText}`;
+                if (parsedResponse.found) {
+                    const location = parsedResponse.location || "it's right in front of you";
+                    const utteranceText = `I see the ${lookoutTargetRef.current}. ${location}`;
                     const utterance = new SpeechSynthesisUtterance(utteranceText);
                     speechSynthesis.speak(utterance);
                     setStatus('Lookout complete. Speak now.');
                     stopLookoutLoop();
                 } else {
                     playBoop();
-                    // Schedule the next check only if the loop hasn't been stopped
                     if (lookoutTargetRef.current) {
                          lookoutTimeoutRef.current = window.setTimeout(performLookoutCheck, 2000);
                     }
@@ -235,7 +262,7 @@ const App = () => {
                     lookoutTimeoutRef.current = window.setTimeout(performLookoutCheck, 2000);
                 }
             }
-        }, 'image/jpeg', 0.5);
+        }, 'image/jpeg', 0.8);
     }, [stopLookoutLoop, playBoop]);
 
     const handleStartLookout = useCallback(async (targetObject: string) => {
