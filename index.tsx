@@ -105,9 +105,9 @@ const App = () => {
     const scriptProcessorRef = useRef<ScriptProcessorNode | null>(null);
     const mediaStreamSourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
     
-    // Intervals
-    const frameIntervalRef = useRef<number | null>(null);
-    const lookoutIntervalRef = useRef<number | null>(null);
+    // Timeouts
+    const frameTimeoutRef = useRef<number | null>(null);
+    const lookoutTimeoutRef = useRef<number | null>(null);
 
     // Audio playback queue
     const audioPlayback = useRef<{ nextStartTime: number, sources: Set<AudioBufferSourceNode> }>({ nextStartTime: 0, sources: new Set() });
@@ -150,29 +150,38 @@ const App = () => {
         oscillator.stop(ctx.currentTime + 0.1);
     }, []);
 
-    const stopLookoutInterval = useCallback(() => {
+    const stopLookoutLoop = useCallback(() => {
         setIsLookoutActive(false);
         lookoutTargetRef.current = null;
-        if (lookoutIntervalRef.current) {
-            clearInterval(lookoutIntervalRef.current);
-            lookoutIntervalRef.current = null;
+        if (lookoutTimeoutRef.current) {
+            clearTimeout(lookoutTimeoutRef.current);
+            lookoutTimeoutRef.current = null;
         }
     }, []);
 
     const handleStopLookout = useCallback(async () => {
         if (!isLookoutActive) return { result: "Lookout mode is not active." };
         console.log("Stopping lookout mode by user.");
-        stopLookoutInterval();
+        stopLookoutLoop();
         setStatus("Lookout cancelled. Speak now.");
         return { result: "OK, lookout mode stopped." };
-    }, [isLookoutActive, stopLookoutInterval]);
+    }, [isLookoutActive, stopLookoutLoop]);
 
     const performLookoutCheck = useCallback(async () => {
-        if (!ai.current || !canvasRef.current || !lookoutTargetRef.current) return;
+        if (!ai.current || !canvasRef.current || !lookoutTargetRef.current) {
+            stopLookoutLoop();
+            return;
+        }
 
         const canvas = canvasRef.current;
         canvas.toBlob(async (blob) => {
-            if (!blob) return;
+            if (!blob) {
+                // If blob creation fails, reschedule the next check
+                if (lookoutTargetRef.current) {
+                    lookoutTimeoutRef.current = window.setTimeout(performLookoutCheck, 2000);
+                }
+                return;
+            }
 
             const base64Data = await new Promise<string>((resolve, reject) => {
                 const reader = new FileReader();
@@ -181,7 +190,12 @@ const App = () => {
                 reader.readAsDataURL(blob);
             }).catch(e => { console.error(e); return null; });
 
-            if (!base64Data) return;
+            if (!base64Data) {
+                if (lookoutTargetRef.current) {
+                    lookoutTimeoutRef.current = window.setTimeout(performLookoutCheck, 2000);
+                }
+                return;
+            }
 
             const imagePart = { inlineData: { mimeType: 'image/jpeg', data: base64Data } };
             const textPart = { text: `A user is looking for a '${lookoutTargetRef.current}'. Is this object present in the image? If it is NOT present, respond with the single word "FAIL". If it IS present, briefly describe its location using a clock-face direction and approximate distance.` };
@@ -200,16 +214,23 @@ const App = () => {
                     const utterance = new SpeechSynthesisUtterance(utteranceText);
                     speechSynthesis.speak(utterance);
                     setStatus('Lookout complete. Speak now.');
-                    stopLookoutInterval();
+                    stopLookoutLoop();
                 } else {
                     playBoop();
+                    // Schedule the next check only if the loop hasn't been stopped
+                    if (lookoutTargetRef.current) {
+                         lookoutTimeoutRef.current = window.setTimeout(performLookoutCheck, 2000);
+                    }
                 }
             } catch (error) {
                 console.error("Error during lookout check:", error);
                 playBoop();
+                 if (lookoutTargetRef.current) {
+                    lookoutTimeoutRef.current = window.setTimeout(performLookoutCheck, 2000);
+                }
             }
         }, 'image/jpeg', 0.5);
-    }, [stopLookoutInterval, playBoop]);
+    }, [stopLookoutLoop, playBoop]);
 
     const handleStartLookout = useCallback(async (targetObject: string) => {
         console.log("Starting lookout for:", targetObject);
@@ -217,8 +238,8 @@ const App = () => {
         lookoutTargetRef.current = targetObject;
         setStatus(`Looking for a ${targetObject}...`);
 
-        if (lookoutIntervalRef.current) clearInterval(lookoutIntervalRef.current);
-        lookoutIntervalRef.current = window.setInterval(performLookoutCheck, 2000);
+        if (lookoutTimeoutRef.current) clearTimeout(lookoutTimeoutRef.current);
+        performLookoutCheck(); // Start the first check immediately
         return { result: `OK, I am now looking for a ${targetObject}.` };
     }, [performLookoutCheck]);
 
@@ -275,11 +296,11 @@ const App = () => {
             mediaStreamRef.current.getTracks().forEach(track => track.stop());
             mediaStreamRef.current = null;
         }
-        if (frameIntervalRef.current) {
-            clearInterval(frameIntervalRef.current);
-            frameIntervalRef.current = null;
+        if (frameTimeoutRef.current) {
+            clearTimeout(frameTimeoutRef.current);
+            frameTimeoutRef.current = null;
         }
-        stopLookoutInterval();
+        stopLookoutLoop();
         if (scriptProcessorRef.current) {
             scriptProcessorRef.current.disconnect();
             scriptProcessorRef.current = null;
@@ -294,7 +315,7 @@ const App = () => {
         if (outputAudioContextRef.current && outputAudioContextRef.current.state !== 'closed') {
             outputAudioContextRef.current.close();
         }
-    }, [stopLookoutInterval]);
+    }, [stopLookoutLoop]);
 
     const handleEndCall = useCallback(async () => {
         setStatus('Ending Call...');
@@ -311,51 +332,67 @@ const App = () => {
     }, [stopAllMedia]);
 
     const startFrameSending = useCallback((stream: MediaStream) => {
-        if (frameIntervalRef.current) clearInterval(frameIntervalRef.current);
+        if (frameTimeoutRef.current) clearTimeout(frameTimeoutRef.current);
 
         const video = videoRef.current;
         const canvas = canvasRef.current;
         if (!video || !canvas) return;
 
         video.srcObject = stream;
-        video.onloadedmetadata = () => {
-             frameIntervalRef.current = window.setInterval(() => {
-                if (video.readyState < 2) return;
-                
-                const context = canvas.getContext('2d');
-                if (!context) return;
-                
-                canvas.width = video.videoWidth;
-                canvas.height = video.videoHeight;
-                
-                context.save();
-                if (!isScreenSharing) {
-                    context.scale(-1, 1); 
-                    context.drawImage(video, -canvas.width, 0, canvas.width, canvas.height);
-                } else {
-                    context.drawImage(video, 0, 0, canvas.width, canvas.height);
-                }
-                context.restore();
-                
-                canvas.toBlob(
-                    (blob) => {
-                        if (blob && sessionPromiseRef.current) {
-                            const reader = new FileReader();
-                            reader.onload = async (event) => {
-                                const base64Data = (event.target?.result as string)?.split(',')[1];
-                                if (base64Data) {
-                                    sessionPromiseRef.current?.then((session) => {
-                                        session.sendRealtimeInput({ media: { data: base64Data, mimeType: 'image/jpeg' } });
-                                    });
+        
+        const sendFrame = () => {
+             if (video.readyState < 2 || !isCallActive) {
+                if (isCallActive) frameTimeoutRef.current = window.setTimeout(sendFrame, 1000 / 2);
+                return;
+            };
+            
+            const context = canvas.getContext('2d');
+            if (!context) return;
+            
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            
+            context.save();
+            if (!isScreenSharing) {
+                context.scale(-1, 1); 
+                context.drawImage(video, -canvas.width, 0, canvas.width, canvas.height);
+            } else {
+                context.drawImage(video, 0, 0, canvas.width, canvas.height);
+            }
+            context.restore();
+            
+            canvas.toBlob(
+                (blob) => {
+                    if (blob && sessionPromiseRef.current) {
+                        const reader = new FileReader();
+                        reader.onload = async (event) => {
+                            const base64Data = (event.target?.result as string)?.split(',')[1];
+                            if (base64Data) {
+                                try {
+                                    const session = await sessionPromiseRef.current;
+                                    session.sendRealtimeInput({ media: { data: base64Data, mimeType: 'image/jpeg' } });
+                                } catch (e) {
+                                    console.error("Failed to send frame:", e);
                                 }
-                            };
-                            reader.readAsDataURL(blob);
-                        }
-                    }, 'image/jpeg', 0.8
-                );
-            }, 1000 / 2); // 2 FPS
+                            }
+                            if (isCallActive) frameTimeoutRef.current = window.setTimeout(sendFrame, 1000 / 2);
+                        };
+                         reader.onerror = () => {
+                             if (isCallActive) frameTimeoutRef.current = window.setTimeout(sendFrame, 1000 / 2);
+                         }
+                        reader.readAsDataURL(blob);
+                    } else {
+                        if (isCallActive) frameTimeoutRef.current = window.setTimeout(sendFrame, 1000 / 2);
+                    }
+                }, 'image/jpeg', 0.8
+            );
         };
-    }, [isScreenSharing]);
+        
+        video.onloadedmetadata = () => {
+             sendFrame();
+        };
+
+    }, [isScreenSharing, isCallActive]);
 
     const handleStartCall = async () => {
         if (!ai.current) {
@@ -431,7 +468,7 @@ To stop, if the user says "stop looking" or "cancel", you MUST call the 'stopLoo
         if (!isCallActive) return;
 
         if (isScreenSharing) {
-            if (frameIntervalRef.current) clearInterval(frameIntervalRef.current);
+            if (frameTimeoutRef.current) clearTimeout(frameTimeoutRef.current);
             mediaStreamRef.current?.getTracks().forEach(track => track.stop());
             
             try {
