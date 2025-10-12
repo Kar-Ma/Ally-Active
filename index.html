@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ally - Your Seeing Assistant</title>
+    <style>
+        :root {
+            --background-color: #121212;
+            --text-color: #E0E0E0;
+            --accent-color: #BB86FC;
+            --green-color: #03DAC6;
+            --red-color: #CF6679;
+        }
+        html, body, #root {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: var(--background-color);
+            color: var(--text-color);
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
+        }
+        .app-container {
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            width: 100%;
+            height: 100%;
+            position: relative;
+            text-align: center;
+        }
+        #video-feed {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            z-index: 1;
+            transform: scaleX(-1); /* Mirror the camera video */
+            opacity: 0.15;
+            transition: opacity 0.5s ease-in-out;
+        }
+        #video-feed.screen-sharing {
+            transform: scaleX(1); /* Don't mirror screen share */
+        }
+        .content-overlay {
+            position: relative;
+            z-index: 2;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            align-items: center;
+            width: 100%;
+            height: 100%;
+            padding: 4vh 20px;
+            box-sizing: border-box;
+        }
+        .status-bar {
+            width: 100%;
+            text-align: center;
+        }
+        .status-display {
+            font-size: 1.5rem;
+            font-weight: 500;
+            color: var(--text-color);
+            opacity: 0.9;
+        }
+        .timer {
+            font-size: 1.2rem;
+            color: var(--text-color);
+            opacity: 0.7;
+            margin-top: 8px;
+        }
+        .call-controls {
+            display: flex;
+            gap: 20px;
+            align-items: center;
+        }
+        .call-button {
+            width: 80px;
+            height: 80px;
+            border-radius: 50%;
+            border: none;
+            cursor: pointer;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            transition: background-color 0.3s, transform 0.2s;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.4);
+        }
+        .call-button:hover {
+            transform: scale(1.1);
+        }
+        .call-button svg {
+            width: 40px;
+            height: 40px;
+            fill: #fff;
+        }
+        .start-call {
+            background-color: var(--green-color);
+        }
+        .end-call {
+            background-color: var(--red-color);
+        }
+        .screenshare-button {
+            background-color: rgba(255, 255, 255, 0.2);
+        }
+        .screenshare-button.active {
+            background-color: var(--accent-color);
+        }
+        #hidden-canvas {
+            display: none;
+        }
+    </style>
+<script type="importmap">
+{
+  "imports": {
+    "react-dom/": "https://aistudiocdn.com/react-dom@^19.2.0/",
+    "react/": "https://aistudiocdn.com/react@^19.2.0/",
+    "react": "https://aistudiocdn.com/react@^19.2.0",
+    "@google/genai": "https://aistudiocdn.com/@google/genai@^1.24.0"
+  }
+}
+</script>
+</head>
+<body>
+    <div id="root"></div>
+    <script type="module" src="/index.tsx"></script>
+</body>
+</html>

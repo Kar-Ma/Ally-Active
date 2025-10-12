@@ -1,0 +1,8 @@
+{
+  "description": "Ally is an AI assistant to help blind and low-vision users look for things around them through a camera feed.",
+  "requestFramePermissions": [
+    "camera",
+    "microphone"
+  ],
+  "name": "App"
+}
