@@ -343,28 +343,26 @@ const App = () => {
                 }
                 context.restore();
                 
-                // Only send frames if not in lookout mode
-                if (!isLookoutActive) {
-                    canvas.toBlob(
-                        (blob) => {
-                            if (blob && sessionPromiseRef.current) {
-                                const reader = new FileReader();
-                                reader.onload = async (event) => {
-                                    const base64Data = (event.target?.result as string)?.split(',')[1];
-                                    if (base64Data) {
-                                        sessionPromiseRef.current?.then((session) => {
-                                            session.sendRealtimeInput({ media: { data: base64Data, mimeType: 'image/jpeg' } });
-                                        });
-                                    }
-                                };
-                                reader.readAsDataURL(blob);
-                            }
-                        }, 'image/jpeg', 0.8
-                    );
-                }
+                // FIX: Always send frames to keep the connection alive, even in lookout mode.
+                canvas.toBlob(
+                    (blob) => {
+                        if (blob && sessionPromiseRef.current) {
+                            const reader = new FileReader();
+                            reader.onload = async (event) => {
+                                const base64Data = (event.target?.result as string)?.split(',')[1];
+                                if (base64Data) {
+                                    sessionPromiseRef.current?.then((session) => {
+                                        session.sendRealtimeInput({ media: { data: base64Data, mimeType: 'image/jpeg' } });
+                                    });
+                                }
+                            };
+                            reader.readAsDataURL(blob);
+                        }
+                    }, 'image/jpeg', 0.8
+                );
             }, 1000 / 2); // 2 FPS
         };
-    }, [isScreenSharing, isLookoutActive]);
+    }, [isScreenSharing]);
 
     const handleStartCall = async () => {
         if (!ai.current) {
