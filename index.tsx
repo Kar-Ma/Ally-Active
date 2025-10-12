@@ -81,6 +81,7 @@ const App = () => {
     const [status, setStatus] = useState('Ready to Start');
     const [isCallActive, setIsCallActive] = useState(false);
     const [isScreenSharing, setIsScreenSharing] = useState(false);
+    const [isMuted, setIsMuted] = useState(false);
     const [callStartTime, setCallStartTime] = useState<number | null>(null);
     const [timer, setTimer] = useState('00:00');
     const [isLookoutActive, setIsLookoutActive] = useState(false);
@@ -95,6 +96,7 @@ const App = () => {
         sendRealtimeInput: (input: { media: Blob; }) => void;
         sendToolResponse: (response: any) => void;
     }> | null>(null);
+    const isMutedRef = useRef(isMuted);
     
     // Audio contexts
     const inputAudioContextRef = useRef<AudioContext | null>(null);
@@ -119,6 +121,10 @@ const App = () => {
             setStatus("API Key not found.");
         }
     }, []);
+
+    useEffect(() => {
+        isMutedRef.current = isMuted;
+    }, [isMuted]);
     
     useEffect(() => {
         if (!isCallActive) {
@@ -327,6 +333,7 @@ const App = () => {
         stopAllMedia();
         setIsCallActive(false);
         setIsScreenSharing(false);
+        setIsMuted(false);
         setCallStartTime(null);
         setStatus('Call Ended');
     }, [stopAllMedia]);
@@ -423,6 +430,9 @@ const App = () => {
                         scriptProcessorRef.current = scriptProcessor;
                         
                         scriptProcessor.onaudioprocess = (audioProcessingEvent) => {
+                            if (isMutedRef.current) {
+                                return;
+                            }
                             const inputData = audioProcessingEvent.inputBuffer.getChannelData(0);
                             const pcmBlob = createBlob(inputData);
                             if (sessionPromiseRef.current) {
@@ -508,6 +518,10 @@ To stop, if the user says "stop looking" or "cancel", you MUST call the 'stopLoo
         }
     };
 
+    const handleToggleMute = () => {
+        setIsMuted(prev => !prev);
+    };
+
     return (
         <div className="app-container">
             <video id="video-feed" ref={videoRef} autoPlay playsInline muted className={isScreenSharing ? 'screen-sharing' : ''} />
@@ -534,6 +548,16 @@ To stop, if the user says "stop looking" or "cancel", you MUST call the 'stopLoo
                                 onClick={handleToggleScreenShare}
                                 aria-label={isScreenSharing ? 'Stop Screen Sharing' : 'Start Screen Sharing'}>
                                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 18c1.1 0 1.99-.9 1.99-2L22 6c0-1.1-.9-2-2-2H4c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2H0v2h24v-2h-4zM4 16V6h16v10H4z"/></svg>
+                           </button>
+                           <button 
+                                className={`call-button mute-button ${isMuted ? 'active' : ''}`} 
+                                onClick={handleToggleMute}
+                                aria-label={isMuted ? 'Unmute' : 'Mute'}>
+                               {isMuted ? (
+                                   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 11h-1.7c0 .58-.1 1.13-.27 1.64l1.27 1.27c.44-.88.7-1.87.7-2.91zm-6 5.1c.61 0 1.16-.22 1.58-.58l-3.72-3.72C9.53 12.16 9 13.04 9 14c0 1.66 1.34 3 3 3zm-1-9.2c0-.46.12-.89.32-1.28L8.17 5.37C7.44 6.32 7 7.61 7 9v2H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c.91-.13 1.77-.45 2.54-.9L14.18 15C13.22 15.68 12 16.1 12 16.1c-2.76 0-5-2.24-5-5H5V9c0-1.81.7-3.45 1.83-4.68L4.41 2.86 3 4.27l10.48 10.48L19.73 21l1.41-1.41L4.86 3.32 3.45 1.91z"/></svg>
+                               ) : (
+                                   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 14c1.66 0 2.99-1.34 2.99-3L15 5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.49 6-3.31 6-6.72h-1.7z"/></svg>
+                               )}
                            </button>
                            <button className="call-button end-call" onClick={handleEndCall} aria-label="End Call">
                                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 9c-1.6 0-3.15.25-4.62.72v3.1c0 .39-.23.74-.56.9-.98.49-1.87 1.1-2.66 1.82-.08.08-.13.18-.13.29v3.47c0 .28.22.5.5.5C8.13 19.57 12 20 12 20s3.87-.43 7.5-1.2c.28 0 .5-.22.5-.5v-3.47c0-.11-.05-.21-.13-.29-.79-.72-1.68-1.33-2.66-1.82-.33-.16-.56-.51-.56-.9v-3.1C15.15 9.25 13.6 9 12 9z"/></svg>

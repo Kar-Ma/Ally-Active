@@ -79,12 +79,12 @@
         }
         .call-controls {
             display: flex;
-            gap: 20px;
+            gap: 25px;
             align-items: center;
         }
         .call-button {
-            width: 80px;
-            height: 80px;
+            width: 70px;
+            height: 70px;
             border-radius: 50%;
             border: none;
             cursor: pointer;
@@ -98,20 +98,32 @@
             transform: scale(1.1);
         }
         .call-button svg {
-            width: 40px;
-            height: 40px;
+            width: 35px;
+            height: 35px;
             fill: #fff;
         }
         .start-call {
+             width: 80px;
+             height: 80px;
             background-color: var(--green-color);
         }
+         .start-call svg {
+            width: 40px;
+            height: 40px;
+        }
         .end-call {
+            width: 80px;
+            height: 80px;
             background-color: var(--red-color);
         }
-        .screenshare-button {
+         .end-call svg {
+            width: 40px;
+            height: 40px;
+        }
+        .screenshare-button, .mute-button {
             background-color: rgba(255, 255, 255, 0.2);
         }
-        .screenshare-button.active {
+        .screenshare-button.active, .mute-button.active {
             background-color: var(--accent-color);
         }
         #hidden-canvas {
