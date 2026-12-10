@@ -46,3 +46,7 @@ A hackathon prototype, kept here as a record of the idea. It is not maintained, 
 The key is compiled into the page, so run it locally and do not deploy it with your own key.
 
 Made by [Karthik Mahadevan](https://karthikmahadevan.com), founder of [Envision](https://www.letsenvision.com).
+
+## License
+
+[MIT](LICENSE)
